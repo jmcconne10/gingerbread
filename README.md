@@ -218,9 +218,14 @@ If you're curious how the whole app fits together, here is the 60-second tour. E
 
 ```text
 gingerbread/
+├── .github/workflows/
+│   └── deploy.yml              # Builds dist/ on push to main and force-pushes to deploy branch
+├── pi/
+│   ├── install-updater.sh      # One-time Pi setup for auto-pulling from the deploy branch
+│   └── uninstall-updater.sh    # Cleanly removes the Pi updater timer and service
 ├── index.html                  # Minimal offline-safe page shell
 ├── package.json                # Scripts: dev (--host), build, preview
-├── vite.config.js              # Relative paths ('./') for offline static hosting
+├── vite.config.js              # Relative paths ('./') for offline hosting & GitHub Pages
 ├── public/
 │   └── models/                 # Drop house.glb here if using Blender
 └── src/
@@ -264,30 +269,86 @@ gingerbread/
 
 ---
 
-## Building & Deploying to the Raspberry Pi (Outline)
+## Deployment & CI/CD
 
-*High-level checklist—we'll add exact systemd service files and kiosk scripts once we set up the Pi.*
+Pushes to `main` automatically show up on the Raspberry Pi within about a minute—with **no inbound internet access to the Pi, no credentials on the Pi, and no self-hosted GitHub runner**.
 
-1. **Build the offline static site** on a MacBook:
-   ```bash
-   npm run build
-   npm run preview   # Sanity-check the production build locally
-   ```
-2. **Copy `dist/` to the Raspberry Pi:**
-   ```bash
-   rsync -av --delete dist/ pi@gingerbread.local:~/gingerbread-dist/
-   ```
-3. **Serve `dist/` locally on the Pi** (no Node.js needed on the Pi):
-   - Run a lightweight static HTTP server on boot via `systemd` (for example, `python3 -m http.server 8080 --directory ~/gingerbread-dist`, `caddy`, or `nginx`).
-4. **Set the 7" Touch Display 2 to portrait (`720×1280`)** in Raspberry Pi OS display settings (`wayfire` / `labwc`).
-5. **Autostart Chromium in kiosk mode** pointing at `http://localhost:8080`:
-   ```bash
-   chromium-browser \
-     --kiosk \
-     --noerrdialogs \
-     --disable-infobars \
-     --check-for-update-interval=31536000 \
-     --autoplay-policy=no-user-gesture-required \
-     http://localhost:8080
-   ```
-   Disable screen blanking/sleep and hide the mouse cursor so it behaves like a dedicated holiday display frame.
+### How the Pull-Based Flow Works
+
+```text
+  git push origin main
+         │
+         ▼
+  GitHub Actions (.github/workflows/deploy.yml)
+    • runs `npm ci && npm run build` (Node 22)
+    • force-pushes `dist/` as a single commit (`Deploy <short-sha>`)
+      to the `deploy` branch
+         │
+         ▼ (every 1 minute via systemd timer)
+  Raspberry Pi (/home/admin/update-gingerbread.sh)
+    • shallow fetches `origin/deploy` (exits cleanly if offline)
+    • if `origin/deploy` differs from `HEAD`:
+        - `git reset --hard origin/deploy` in `/home/admin/gingerbread-dist`
+        - `pkill chromium` → tty1 `~/.bash_profile` relaunches Chromium
+          pointing at `http://localhost:8080` (`gingerbread-web`)
+```
+
+Because `deploy` is always a single-commit orphan branch and the Pi uses a `--depth 1` shallow clone, the `.git` folder on the Pi stays tiny and old hashed Vite assets are cleaned up automatically.
+
+### Installing the Updater on the Pi (One-Time Setup)
+
+First, make sure the **Build and Deploy** GitHub Action has run at least once so the `deploy` branch exists. Then SSH into the Pi as `admin` (`ssh admin@raspberrypi`) and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jmcconne10/gingerbread/main/pi/install-updater.sh | bash
+```
+
+What this script does (and it's safe to re-run):
+- Installs `git` if it isn't installed yet.
+- Clones `deploy` into a temp folder, backs up your existing `/home/admin/gingerbread-dist` to `/home/admin/gingerbread-dist.bak-YYYYMMDD-HHMMSS`, and swaps the clone into place.
+- Creates `/home/admin/update-gingerbread.sh`, `/etc/systemd/system/gingerbread-update.service` (`oneshot`, `User=admin`), and `/etc/systemd/system/gingerbread-update.timer` (runs 1 minute after boot and every minute thereafter).
+- Enables and starts the timer, restarts `gingerbread-web` so Python serves the new directory, and prints a status summary.
+
+To remove the auto-updater later (leaving `/home/admin/gingerbread-dist` and `gingerbread-web` untouched):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jmcconne10/gingerbread/main/pi/uninstall-updater.sh | bash
+```
+
+### Day-to-Day Pi Operations
+
+- **Check updater logs** (silent when offline or already up to date; logs one line whenever a new build lands):
+  ```bash
+  journalctl -u gingerbread-update -n 30
+  # or follow live:
+  journalctl -u gingerbread-update -f
+  ```
+- **Force an immediate update** (don't wait for the next 1-minute tick):
+  ```bash
+  sudo systemctl start gingerbread-update.service
+  ```
+- **Check what build is currently on the Pi**:
+  ```bash
+  git -C /home/admin/gingerbread-dist log -1 --oneline
+  ```
+
+### Rolling Back a Bad Deploy
+
+- **Easiest (GitHub UI):** Open the **Actions** tab → **Build and Deploy** → pick the last known-good run → click **Re-run all jobs**. That rebuilds that older commit and force-pushes it to `deploy`; the Pi picks it up within ~1 minute.
+- **Clean forward revert (git):** On your laptop, revert the bad commit on `main` and push:
+  ```bash
+  git revert <bad-sha>
+  git push origin main
+  ```
+- **Direct branch reset (advanced):** If you have a known-good build locally in `dist/`, you can also trigger **Build and Deploy** manually via **Actions → Build and Deploy → Run workflow** after reverting `main`, or force-push a previous build to `deploy`.
+
+### Phone Preview via GitHub Pages (Optional)
+
+Because `vite.config.js` already sets `base: './'` (relative asset URLs for JS, CSS, `.glb` models, and textures) and the workflow writes a `.nojekyll` file into `dist/`, the `deploy` branch works out of the box with GitHub Pages:
+
+1. In your GitHub repo, go to **Settings → Pages**.
+2. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
+3. Choose Branch **`deploy`** and folder **`/ (root)`**, then click **Save**.
+
+After a minute or two, every push to `main` is also live at:
+`https://jmcconne10.github.io/gingerbread/` — handy for previewing portrait framing right on a phone!
