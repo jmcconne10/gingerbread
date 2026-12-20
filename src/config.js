@@ -20,12 +20,12 @@ export const config = {
   // House model source and normalization settings.
   house: {
     // Flip to true after dropping a Blender export at public/models/house.glb.
-    useGlbModel: false,
-    glbPath: 'models/house.glb',
+    useGlbModel: true,
+    glbPath: 'models/gingerbread_house.glb',
     // Largest dimension of the normalized house in world units.
     targetSize: 2.0,
     castShadow: true,
-    receiveShadow: true,
+    receiveShadow: false,
     placeholderColor: 0x9c5a2b, // Warm gingerbread brown.
   },
 
