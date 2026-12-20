@@ -1,0 +1,2 @@
+# Place your exported Blender model here as house.glb,
+# then set config.house.useGlbModel = true in src/config.js.
