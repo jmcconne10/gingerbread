@@ -21,7 +21,7 @@ export const config = {
   house: {
     // Flip to true after dropping a Blender export at public/models/house.glb.
     useGlbModel: true,
-    glbPath: 'public/models/gingerbread_house-v1.glb',
+    glbPath: 'models/gingerbread_house-v1.glb',
     // Largest dimension of the normalized house in world units.
     targetSize: 2.0,
     castShadow: true,
