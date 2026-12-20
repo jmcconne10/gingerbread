@@ -21,11 +21,11 @@ export const config = {
   house: {
     // Flip to true after dropping a Blender export at public/models/house.glb.
     useGlbModel: true,
-    glbPath: 'models/gingerbread_house.glb',
+    glbPath: 'models/gingerbread_house-v1.glb',
     // Largest dimension of the normalized house in world units.
     targetSize: 2.0,
     castShadow: true,
-    receiveShadow: false,
+    receiveShadow: true,
     placeholderColor: 0x9c5a2b, // Warm gingerbread brown.
   },
 
@@ -91,7 +91,7 @@ export const config = {
 
   // Idle auto-rotate and hand-driven rotation easing.
   rotation: {
-    autoRotateSpeed: 0.22, // Radians per second (slow, cozy spin).
+    autoRotateSpeed: 0.11, // Radians per second (slow, cozy spin).
     handRangeRadians: Math.PI * 2, // Full 360-degree turn across handPosition 0..1.
     handDamping: 6.0, // Higher = snappier tracking toward handPosition.
     resumeDamping: 3.0, // How smoothly rotation eases back into auto-rotate.
